@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>舒尔特方格游戏</title>
+<style>
+  :root {
+    --bg: #1e1e2e;
+    --card: #2a2a3e;
+    --accent: #7c5cff;
+    --text: #e8e8f0;
+    --muted: #9a9ab0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  h1 { font-size: 28px; margin-bottom: 4px; letter-spacing: 2px; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .controls label { font-size: 14px; color: var(--muted); }
+  select, button {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid #3a3a50;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+  .stats {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 20px;
+    font-size: 15px;
+  }
+  .stats span { color: var(--muted); }
+  .stats b { color: var(--accent); font-size: 20px; margin-left: 6px; }
+
+  .grid {
+    display: grid;
+    gap: 8px;
+    background: var(--card);
+    padding: 12px;
+    border-radius: 16px;
+    border: 1px solid #3a3a50;
+    width: min(92vw, 440px);
+    margin: 0 auto;
+    font-size: 22px;
+  }
+  .cell {
+    aspect-ratio: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    border-radius: 10px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .08s, background .15s;
+  }
+  .cell.num { background: #35354e; color: var(--text); }
+  .cell.num:hover { background: #3f3f5c; transform: scale(1.05); }
+  .cell.hit { background: #2fbf71; color: #fff; cursor: default; transform: scale(.95); }
+  .cell.wrong { background: #e5484d; }
+
+  .msg { margin-top: 18px; font-size: 18px; font-weight: 600; min-height: 26px; color: #2fbf71; }
+
+  .history {
+    margin-top: 24px;
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border-radius: 12px;
+    border: 1px solid #3a3a50;
+    padding: 14px 16px;
+  }
+  .history h2 { font-size: 15px; margin-bottom: 10px; color: var(--muted); }
+  .history ul { list-style: none; max-height: 160px; overflow-y: auto; }
+  .history li {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid #32324a;
+    font-size: 14px;
+  }
+  .history li:last-child { border-bottom: none; }
+  .history .best { color: #f5c542; }
+  .history .empty { color: var(--muted); text-align: center; padding: 8px 0; }
+</style>
+</head>
+<body>
+  <h1>舒尔特方格</h1>
+  <div class="subtitle">按顺序从 1 开始依次点击数字</div>
+
+  <div class="controls">
+    <label for="size">难度</label>
+    <select id="size">
+      <option value="3">3 × 3</option>
+      <option value="4">4 × 4</option>
+      <option value="5" selected>5 × 5</option>
+      <option value="6">6 × 6</option>
+      <option value="7">7 × 7</option>
+    </select>
+    <button class="primary" id="start">重新开始</button>
+    <button id="vib">震动：开</button>
+  </div>
+
+  <div class="stats">
+    <div>用时<span><b id="time">0.00</b>s</span></div>
+    <div>下一步<span><b id="next">1</b></span></div>
+    <div>最佳<span><b id="best">--</b>s</span></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <div class="msg" id="msg"></div>
+
+  <div class="history">
+    <h2>历史记录</h2>
+    <ul id="history"></ul>
+  </div>
+
+<script>
+(function () {
+  const gridEl = document.getElementById('grid');
+  const sizeEl = document.getElementById('size');
+  const startBtn = document.getElementById('start');
+  const timeEl = document.getElementById('time');
+  const nextEl = document.getElementById('next');
+  const bestEl = document.getElementById('best');
+  const msgEl = document.getElementById('msg');
+  const historyEl = document.getElementById('history');
+  const vibBtn = document.getElementById('vib');
+
+  const STORAGE_KEY = 'schulte_history';
+  let size = 5;
+  let numbers = [];
+  let nextNum = 1;
+  let startTime = null;
+  let timerId = null;
+  let finished = false;
+  let currentBest = null;
+  let vibrationOn = true;
+
+  function vibrate(pattern) {
+    if (vibrationOn && navigator.vibrate) navigator.vibrate(pattern);
+  }
+
+  function fitGrid() {
+    const pad = 12, gap = 8;
+    const inner = gridEl.clientWidth - pad * 2 - gap * (size - 1);
+    const cell = inner / size;
+    gridEl.style.fontSize = Math.min(Math.max(cell * 0.45, 14), 34) + 'px';
+  }
+
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
+    catch { return {}; }
+  }
+  function saveHistory(h) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(h));
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function renderGrid() {
+    gridEl.innerHTML = '';
+    gridEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+    numbers.forEach(n => {
+      const cell = document.createElement('div');
+      cell.className = 'cell num';
+      cell.textContent = n;
+      cell.dataset.num = n;
+      cell.addEventListener('click', () => onCellClick(cell, n));
+      gridEl.appendChild(cell);
+    });
+  }
+
+  function renderHistory() {
+    const h = loadHistory();
+    const best = h[size];
+    currentBest = best;
+    bestEl.textContent = best ? best.toFixed(2) : '--';
+
+    const entries = Object.entries(h).sort((a, b) => b[0] - a[0]);
+    historyEl.innerHTML = '';
+    if (entries.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = '暂无记录';
+      historyEl.appendChild(li);
+      return;
+    }
+    const bestTime = Math.min(...entries.map(([, t]) => t));
+    entries.forEach(([s, t]) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${s} × ${s}</span><span class="${t === bestTime ? 'best' : ''}">${t.toFixed(2)}s</span>`;
+      historyEl.appendChild(li);
+    });
+  }
+
+  function reset() {
+    size = parseInt(sizeEl.value, 10);
+    numbers = shuffle(Array.from({ length: size * size }, (_, i) => i + 1));
+    nextNum = 1;
+    finished = false;
+    clearInterval(timerId);
+    startTime = null;
+    timeEl.textContent = '0.00';
+    nextEl.textContent = '1';
+    msgEl.textContent = '';
+    renderGrid();
+    fitGrid();
+    renderHistory();
+  }
+
+  function startTimer() {
+    startTime = performance.now();
+    timerId = setInterval(() => {
+      const elapsed = (performance.now() - startTime) / 1000;
+      timeEl.textContent = elapsed.toFixed(2);
+    }, 30);
+  }
+
+  function onCellClick(cell, num) {
+    if (finished || cell.classList.contains('hit')) return;
+    if (!startTime) startTimer();
+
+    if (num === nextNum) {
+      cell.classList.remove('num');
+      cell.classList.add('hit');
+      vibrate(10);
+      nextNum++;
+      if (nextNum > size * size) {
+        finish();
+      } else {
+        nextEl.textContent = nextNum;
+      }
+    } else {
+      cell.classList.add('wrong');
+      vibrate([0, 40, 40]);
+      setTimeout(() => cell.classList.remove('wrong'), 180);
+    }
+  }
+
+  function finish() {
+    finished = true;
+    clearInterval(timerId);
+    vibrate([40, 60, 40, 60, 40]);
+    const elapsed = (performance.now() - startTime) / 1000;
+    timeEl.textContent = elapsed.toFixed(2);
+    nextEl.textContent = '✓';
+
+    const h = loadHistory();
+    if (!h[size] || elapsed < h[size]) {
+      h[size] = elapsed;
+      saveHistory(h);
+      msgEl.textContent = `完成！新纪录 ${elapsed.toFixed(2)}s 🎉`;
+    } else {
+      msgEl.textContent = `完成！用时 ${elapsed.toFixed(2)}s`;
+    }
+    renderHistory();
+  }
+
+  sizeEl.addEventListener('change', reset);
+  startBtn.addEventListener('click', reset);
+  vibBtn.addEventListener('click', () => {
+    vibrationOn = !vibrationOn;
+    vibBtn.textContent = '震动：' + (vibrationOn ? '开' : '关');
+    if (vibrationOn) vibrate(20);
+  });
+  window.addEventListener('resize', fitGrid);
+
+  reset();
+})();
+</script>
+</body>
+</html>
